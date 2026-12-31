@@ -10,8 +10,13 @@ const Q=[{"title": "Снежное начало", "mode": "listen", "tip": "Пр
 const months=['一月','二月','三月','四月','五月','六月','七月','八月','九月','十月','十一月','十二月'],full=months,keys=['body','eyes','nose','scarf','hat','mood','object','food','pet','place','wish','magic'];
 const el=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-const random=n=>Math.floor(Math.random()*n);
+// Draw each choice independently using the browser's system randomness.
+function random(n){
+ if(!Number.isInteger(n)||n<1)throw Error('Bad random range');
+ try{const c=typeof crypto!=='undefined'?crypto:null;if(c&&c.getRandomValues){const a=new Uint32Array(1),limit=4294967296-(4294967296%n);do{c.getRandomValues(a)}while(a[0]>=limit);return a[0]%n}}catch{}
+ return Math.floor(Math.random()*n);
+}
+const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){let j=random(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
 function fresh(previous=null){
  const variants=[],decks=[];
  Q.forEach((q,i)=>{
@@ -22,10 +27,22 @@ function fresh(previous=null){
    else{deck=shuffle(all);if(deck.length>1&&deck[0]===last){let j=1+random(deck.length-1);[deck[0],deck[j]]=[deck[j],deck[0]]}}
    variants.push(deck.shift());decks.push(deck);
  });
- return {page:0,seed:Math.floor(Math.random()*2147483647),variants,decks,order:Q.map(q=>shuffle(q.options.map(o=>o.id))),answers:Array(12).fill(null),misses:Array(12).fill(null),reveals:Array(12).fill(false),name:'',final:false,slow:false}
+ return {version:4,page:0,seed:random(2147483647),variants,decks,order:Q.map(q=>shuffle(q.options.map(o=>o.id))),answers:Array(12).fill(null),misses:Array(12).fill(null),reveals:Array(12).fill(false),name:'',final:false,slow:false}
 }
 let state=fresh();
-try{let p=JSON.parse(localStorage.getItem('chenxi_snowlab_2027_v1')); if(p&&p.answers?.length===12&&p.order?.length===12&&p.variants?.length===12)state=p}catch{}
+try{
+ let p=JSON.parse(localStorage.getItem('chenxi_snowlab_2027_v1'));
+ if(p&&p.answers?.length===12&&p.order?.length===12&&p.variants?.length===12){
+   if(p.version===4){state=p}
+   else if(p.answers.some(Boolean)){
+     const updated=state;
+     for(let i=0;i<12;i++){
+       if(p.answers[i]){updated.variants[i]=p.variants[i];updated.decks[i]=shuffle(Q[i].options.map((_,j)=>j).filter(j=>j!==p.variants[i]));updated.order[i]=p.order[i];updated.answers[i]=p.answers[i];updated.reveals[i]=p.reveals?.[i]||false}
+     }
+     updated.page=p.page;updated.name=p.name||'';updated.final=!!p.final;updated.slow=!!p.slow;state=updated;
+   }
+ }
+}catch{}
 const save=()=>{try{localStorage.setItem('chenxi_snowlab_2027_v1',JSON.stringify(state))}catch{}};
 let player=null,playing=false,activeSound=null,fxContext=null;
 function stop(){if(player){player.pause();player=null}playing=false;activeSound=null}
@@ -48,6 +65,14 @@ function choose(i,id){const q=Q[i],opt=q.options.find(o=>o.id===id);if(!opt)retu
 function count(){return state.answers.filter(Boolean).length}
 function reveal(i){state.reveals[i]=!state.reveals[i];save();renderTask()}
 function reset(){if(!confirm('Слепить нового снеговика? Этот останется у тебя, если сохранишь открытку.'))return;stop();state=fresh(state);save();render()}
+function changeVariant(i){
+ const q=Q[i],old=state.variants[i];if(q.mode==='choice'||q.options.length<2)return;
+ stop();const all=q.options.map((_,j)=>j),remain=state.decks?.[i];
+ let deck=Array.isArray(remain)?remain.filter(j=>all.includes(j)&&j!==old):[];
+ if(!deck.length)deck=shuffle(all.filter(j=>j!==old));
+ state.variants[i]=deck.shift();(state.decks??=[])[i]=deck;
+ state.answers[i]=null;state.misses[i]=null;state.reveals[i]=false;state.order[i]=shuffle(q.options.map(o=>o.id));save();render();
+}
 function doneGame(){return count()===12}
 function showFinal(){if(!doneGame()){go(state.answers.indexOf(null));return}go(12);celebrate()}
 function celebrate(){let c=document.createElement('div');c.className='snowburst';c.setAttribute('aria-hidden','true');let gentle=matchMedia('(prefers-reduced-motion: reduce)').matches;for(let i=0;i<(gentle?22:54);i++){let b=document.createElement('span');b.textContent=['❄','❅','❆'][random(3)];let size=15+random(29);b.style.cssText='left:'+random(100)+'%;--flake:'+size+'px;--drift:'+(random(200)-100)+'px;--rot:'+(random(720)-360)+'deg;color:'+['#ffffff','#d8f6ff','#bde3ee','#f7fcff'][random(4)]+';animation-delay:'+Math.random()*.55+'s;'+(gentle?'top:'+random(100)+'%;animation:none;opacity:.9;':'');c.append(b)}document.body.append(c);setTimeout(()=>c.remove(),3200)}
@@ -64,7 +89,7 @@ else if(q.mode==='match'){let o=q.options[v];speech='<div class="speech"><div cl
 else{speech='<div class="speech"><div class="han">你喜欢哪一个？</div><button class="hint-btn" onclick="reveal('+i+')">'+(revealOpen?'Скрыть пиньинь и перевод':'Пиньинь и перевод')+'</button>'+(revealOpen?'<span class="wordhint">Nǐ xǐhuan nǎ yí ge?<br>Какой тебе нравится?</span>':'')+'</div>'}
 let opts=state.order[i].map(id=>q.options.find(o=>o.id===id)).map(o=>'<button class="answer '+(ans===o.id?'chosen ':'')+(miss===o.id?'try':'')+'" onclick="choose('+i+',\''+o.id+'\')" aria-pressed="'+(ans===o.id)+'"><span class="icon">'+o.icon+'</span><span><span class="han">'+esc(q.mode==='match'?o.ru:o.zh)+'</span>'+(q.mode!=='match'&&(revealOpen||ans===o.id)?'<span class="py">'+esc(o.py)+'<br>'+esc(o.ru)+'</span>':'')+'</span></button>').join('');
 let fb=miss?'<div class="feedback bad">Ещё чуть-чуть! Попробуй другой вариант.</div>':ans?'<div class="feedback good">✓ '+esc(picked.zh)+' · '+esc(picked.ru)+'. Деталь добавлена!</div>':'<div class="feedback">'+(q.mode==='choice'?'Любой выбор подойдёт. Твой снеговик, твои правила!':'Выбери один вариант. Можно исправить ответ.')+'</div>';
-root.innerHTML='<div class="eyebrow">'+full[i]+' · '+(i+1)+'/12</div><h2>'+esc(q.title)+'</h2><p class="tip">'+esc(q.tip)+'</p>'+(i===0?charCard('santa'):i===4?charCard('maiden'):'')+speech+'<div class="answers">'+opts+'</div>'+fb+'<div class="controls"><button class="nav" onclick="go('+Math.max(0,i-1)+')" '+(i===0?'disabled':'')+'>← Назад</button><span class="progressline">'+count()+' из 12</span><button class="nav next" onclick="'+(i===11?'showFinal()':'go('+(i+1)+')')+'">'+(i===11?'Открытка ✦':'Далее →')+'</button></div>'
+root.innerHTML='<div class="eyebrow">'+full[i]+' · '+(i+1)+'/12</div><h2>'+esc(q.title)+'</h2><p class="tip">'+esc(q.tip)+'</p>'+(i===0?charCard('santa'):i===4?charCard('maiden'):'')+speech+(i<3?'<button class="hint-btn" onclick="changeVariant('+i+')">🎲 Другой вариант задания</button>':'')+'<div class="answers">'+opts+'</div>'+fb+'<div class="controls"><button class="nav" onclick="go('+Math.max(0,i-1)+')" '+(i===0?'disabled':'')+'>← Назад</button><span class="progressline">'+count()+' из 12</span><button class="nav next" onclick="'+(i===11?'showFinal()':'go('+(i+1)+')')+'">'+(i===11?'Открытка ✦':'Далее →')+'</button></div>'
 }
 function autoName(){const a=['Снежок','Пухлик','Морозик','Булька','Пельмешек','Снежный Лаоши','Чудо-пух','Мандаринчик','Бинбин','Мистер Сугроб','Шуша','Холодок'];return a[state.seed%a.length]}
 function hashRand(seed){let z=seed>>>0;return ()=>{z=(Math.imul(z,1664525)+1013904223)>>>0;return z/4294967296}}
